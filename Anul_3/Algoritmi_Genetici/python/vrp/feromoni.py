@@ -17,15 +17,16 @@ fisier_distante = folder_proiect / "date" / "matrice_distante_km.csv"
 
 
 # Parametrii algoritmului
-dimensiune_populatie = 100  # nr de indivizi per generatie
+dimensiune_populatie = 100   # nr de indivizi per generatie
 nr_generatii = 1000
 probabilitate_mutatie = 0.07
-marime_turneu = 5          # cati indivizi se infrunta intr-un turneu
-probabilitate_castig = 0.7   # sansa ca cel mai bun din turneu sa castige
-raza_miros = 5             # cati vecini din clasament "miroase" parintele 1
+marime_turneu = 5           # cati indivizi se infrunta intr-un turneu
+probabilitate_castig = 0.7    # sansa ca cel mai bun din turneu sa castige
+raza_miros = 20             # cati vecini din clasament "miroase" parintele 1
 
-foloseste_2opt = True       # True = cu 2-opt, False = fara 2-opt
-foloseste_feromoni = True    # True = parinte2 prin feromoni, False = al doilea turneu
+foloseste_2opt = True         # True = cu 2-opt, False = fara 2-opt
+foloseste_feromoni = True     # True = parinte2 prin feromoni, False = al doilea turneu
+tip_distanta = "gene"         # "gene" = pozitii diferite (Hamming), "muchii" = legaturi diferite
 
 
 # Citirea datelor
@@ -153,13 +154,17 @@ def alege_index_turneu(fitnessuri):
     return participanti[-1]
 
 
-# Diferenta genetica: cate legaturi (client-client) difera intre doua ordini
+# Diferenta genetica: legaturi (muchii) sau pozitii identice (gene)
 def muchii(individ):
     return {(min(a, b), max(a, b)) for a, b in zip(individ, individ[1:])}
 
 
-def distanta_genetica(a, b):
-    return (len(a) - 1) - len(muchii(a) & muchii(b))
+def distanta_genetica(a, b, muchii_a=None):
+    if tip_distanta == "gene":
+        # Distanta Hamming: numarul de pozitii cu valori diferite (0..125)
+        return sum(x != y for x, y in zip(a, b))
+    set_a = muchii_a if muchii_a is not None else muchii(a)
+    return (len(a) - 1) - len(set_a & muchii(b))
 
 
 # Selectia parintelui 2 ("feromoni"): dintre vecinii din clasament ai parintelui 1,
@@ -168,7 +173,10 @@ def alege_parinte2_feromoni(idx1, populatie, ordine, pozitie):
     rang = pozitie[idx1]
     start = max(0, min(rang - raza_miros // 2, len(ordine) - raza_miros - 1))
     vecini = [i for i in ordine[start:start + raza_miros + 1] if i != idx1]
-    return populatie[max(vecini, key=lambda i: distanta_genetica(populatie[idx1], populatie[i]))]
+
+    parinte1 = populatie[idx1]
+    muchii_p1 = muchii(parinte1) if tip_distanta == "muchii" else None
+    return populatie[max(vecini, key=lambda i: distanta_genetica(parinte1, populatie[i], muchii_p1))]
 
 
 # Crossover (Order Crossover - OX1)
@@ -268,10 +276,11 @@ def ruleaza_algoritm(afiseaza_progres=False):
 
 def salveaza_raport_seed(folder_iesire, seed_curent, distanta_totala, rute, timp, istoric_bun, istoric_medie):
     fisier_seed = folder_iesire / f"seed_{seed_curent}.txt"
+    titlu_algoritm = "MEMETIC 2-OPT" if foloseste_2opt else "GA SIMPLU"
 
     with open(fisier_seed, "w", encoding="utf-8") as f:
         f.write("====================================================\n")
-        f.write(f"RAPORT RULARE VRP (MEMETIC 2-OPT) - SEED: {seed_curent}\n")
+        f.write(f"RAPORT RULARE VRP ({titlu_algoritm}) - SEED: {seed_curent}\n")
         f.write("====================================================\n")
         f.write(f"Cel mai bun rezultat : {distanta_totala:.2f} km\n")
         f.write(f"Număr de dube        : {len(rute)}\n")
@@ -279,7 +288,8 @@ def salveaza_raport_seed(folder_iesire, seed_curent, distanta_totala, rute, timp
         f.write(f"Parametri            : pop={dimensiune_populatie}, gen={nr_generatii}, "
                 f"mut={probabilitate_mutatie}, turneu={marime_turneu}, "
                 f"p_castig={probabilitate_castig}, raza_miros={raza_miros}, "
-                f"2opt={foloseste_2opt}, feromoni={foloseste_feromoni}\n\n")
+                f"2opt={foloseste_2opt}, feromoni={foloseste_feromoni}, "
+                f"tip_distanta={tip_distanta}\n\n")
 
         f.write("--- REPARTIZAREA PACHETELOR PE DUBE ---\n")
         for nr_duba, ruta in enumerate(rute, start=1):
@@ -304,7 +314,7 @@ def ruleaza_20_seeduri_random():
     lista_seeduri = [161, 108, 110, 147, 53, 56, 160, 61, 65, 8, 135, 27, 171, 118, 141, 12, 180, 77, 62, 7]
     total_seeduri = len(lista_seeduri)
     print(f"Seed-urile folosite pentru acest test ({total_seeduri}): {lista_seeduri}\n")
-    print(f"Setări: 2-opt={foloseste_2opt}, feromoni={foloseste_feromoni}\n")
+    print(f"Setări: 2-opt={foloseste_2opt}, feromoni={foloseste_feromoni}, tip_distanta={tip_distanta}\n")
 
     rezultate_globale = []
     rezumat_seeduri = []
@@ -326,7 +336,8 @@ def ruleaza_20_seeduri_random():
         print(f"[{index:02d}/{total_seeduri}] Seed {seed_curent:<4} -> {distanta_totala:.2f} km | {len(rute)} dube | {timp:.1f}s (salvat în seed_{seed_curent}.txt)")
 
     # Fisierul de medii pentru aceasta combinatie de setari
-    nume_rezumat = f"medie_2opt{foloseste_2opt}_feromoni{foloseste_feromoni}.txt"
+    sufix_distanta = f"_{tip_distanta}" if foloseste_feromoni else ""
+    nume_rezumat = f"medie_2opt{foloseste_2opt}_feromoni{foloseste_feromoni}{sufix_distanta}.txt"
     with open(folder_iesire / nume_rezumat, "w", encoding="utf-8") as f:
         f.write("seed | cel mai bun fitness | media fitness\n")
         for seed, cel_mai_bun_km, media_km in rezumat_seeduri:
